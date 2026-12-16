@@ -1,0 +1,19 @@
+{
+  "name": "revenge-chat-translator",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Discord Revenge mobile plugin for manual & auto-channel message translation with multi-provider fallback",
+  "scripts": {
+    "build": "node build.mjs",
+    "serve": "node serve.mjs"
+  },
+  "devDependencies": {
+    "@rollup/plugin-commonjs": "^28.0.3",
+    "@rollup/plugin-node-resolve": "^16.0.1",
+    "esbuild": "^0.25.0",
+    "rollup": "^4.34.8",
+    "rollup-plugin-esbuild": "^6.2.1",
+    "typescript": "^5.7.3"
+  }
+}

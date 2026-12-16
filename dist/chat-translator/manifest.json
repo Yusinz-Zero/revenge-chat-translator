@@ -1,0 +1,15 @@
+{
+  "name": "Chat Translator",
+  "description": "Translate Discord messages in Revenge with long-press manual mode, per-channel auto-translate, and multi-provider fallback (Google Translate, Gemini, OpenAI).",
+  "authors": [
+    {
+      "name": "Yusinz",
+      "id": "0"
+    }
+  ],
+  "main": "index.js",
+  "vendetta": {
+    "icon": "ic_locale_24px"
+  },
+  "hash": "9eef5214d3187ff54911f966b55db07a8630073c0e09c52a817e9e78a4fdc5ee"
+}
