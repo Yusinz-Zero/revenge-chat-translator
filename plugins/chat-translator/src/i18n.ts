@@ -31,10 +31,9 @@ const DICT = {
         channelAdded: "Channel added to Auto-Translate",
         channelRemoved: "Channel removed",
 
-        providersSection: "Translation Providers & Fallback Order",
-        providersHint: "Providers are tried in order 1 -> 2 -> 3. If the first one fails, it automatically falls back to the next enabled provider.",
+        providersSection: "Translation Providers",
+        providersHint: "Providers are tried from top to bottom. If the top one fails, it automatically falls back to the next enabled provider. Add an API Key below to show Gemini or OpenAI here.",
         statusReady: "Enabled and ready",
-        statusNoKey: "Enabled, but API Key is missing (will be skipped)",
         statusDisabled: "Disabled",
 
         providerDescGoogle: "Free default translator, no API key required",
@@ -46,10 +45,8 @@ const DICT = {
         modelLabel: "Model",
 
         openaiSection: "OpenAI / GPT / Compatible Settings (Optional)",
-        quickPresets: "Quick Presets",
         baseUrlLabel: "API Base URL",
         apiKeyLabel: "API Key",
-        presetApplied: "Preset applied (don't forget to enter your API Key)",
 
         toolsSection: "Tools & Testing",
         testTranslate: "Test Translation (Using Current Priority)",
@@ -98,10 +95,9 @@ const DICT = {
         channelAdded: "เพิ่มห้องแปลอัตโนมัติแล้ว",
         channelRemoved: "ลบห้องออกแล้ว",
 
-        providersSection: "ลำดับตัวแปลภาษา (Fallback Order)",
-        providersHint: "ระบบจะลองแปลตามลำดับ 1 -> 2 -> 3 หากตัวแรกแปลไม่ได้จะสลับไปตัวถัดไปที่เปิดอยู่อัตโนมัติ",
+        providersSection: "ตัวแปลภาษาและลำดับการใช้งาน",
+        providersHint: "ระบบจะลองแปลจากบนลงล่าง หากตัวบนแปลไม่ได้จะสลับไปตัวถัดไปที่เปิดอยู่อัตโนมัติ (ใส่ API Key ด้านล่างเพื่อให้ Gemini หรือ OpenAI แสดงที่นี่)",
         statusReady: "เปิดใช้งานและพร้อมทำงาน",
-        statusNoKey: "เปิดอยู่ แต่ยังไม่ได้ใส่ API Key (จะถูกข้าม)",
         statusDisabled: "ปิดใช้งานอยู่",
 
         providerDescGoogle: "ตัวแปลพื้นฐาน ฟรี ไม่ต้องใส่ API Key",
@@ -113,10 +109,8 @@ const DICT = {
         modelLabel: "Model",
 
         openaiSection: "ตั้งค่า OpenAI / GPT / Compatible (ตัวเลือกเสริม)",
-        quickPresets: "Preset ด่วน",
         baseUrlLabel: "API Base URL",
         apiKeyLabel: "API Key",
-        presetApplied: "ตั้งค่า Preset แล้ว (อย่าลืมใส่ API Key)",
 
         toolsSection: "เครื่องมือทดสอบ",
         testTranslate: "ทดสอบการแปล (ตามลำดับที่ตั้งไว้)",

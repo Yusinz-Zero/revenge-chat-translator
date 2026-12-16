@@ -206,32 +206,32 @@ export default function Settings() {
         showToast(t(uiLang, "channelRemoved"));
     };
 
-    const moveProvider = (index: number, direction: -1 | 1) => {
-        const target = index + direction;
-        if (target < 0 || target >= settings.providerOrder.length) return;
+    const isProviderConfigured = (id: ProviderId): boolean => {
+        if (id === "google") return true;
+        if (id === "gemini") return Boolean(settings.providers.gemini.apiKey?.trim());
+        return Boolean(settings.providers.openai.apiKey?.trim());
+    };
+
+    const visibleProviders = settings.providerOrder.filter((id) => isProviderConfigured(id));
+
+    const moveVisibleProvider = (visibleIdx: number, direction: -1 | 1) => {
+        const targetVisibleIdx = visibleIdx + direction;
+        if (targetVisibleIdx < 0 || targetVisibleIdx >= visibleProviders.length) return;
+
+        const idA = visibleProviders[visibleIdx];
+        const idB = visibleProviders[targetVisibleIdx];
         const next = [...settings.providerOrder];
-        const tmp = next[index];
-        next[index] = next[target];
-        next[target] = tmp;
+        const idxA = next.indexOf(idA);
+        const idxB = next.indexOf(idB);
+        if (idxA === -1 || idxB === -1) return;
+
+        next[idxA] = idB;
+        next[idxB] = idA;
         settings.providerOrder = next;
     };
 
     const toggleProvider = (id: ProviderId, value: boolean) => {
         settings.providers[id].enabled = value;
-    };
-
-    const applyOpenAIPreset = (preset: "openai" | "groq" | "openrouter") => {
-        if (preset === "openai") {
-            settings.providers.openai.baseUrl = "https://api.openai.com/v1";
-            settings.providers.openai.model = "gpt-4o-mini";
-        } else if (preset === "groq") {
-            settings.providers.openai.baseUrl = "https://api.groq.com/openai/v1";
-            settings.providers.openai.model = "llama-3.3-70b-versatile";
-        } else {
-            settings.providers.openai.baseUrl = "https://openrouter.ai/api/v1";
-            settings.providers.openai.model = "google/gemini-2.0-flash-exp:free";
-        }
-        showToast(`${preset.toUpperCase()}: ${t(uiLang, "presetApplied")}`);
     };
 
     const runTestTranslation = async () => {
@@ -252,12 +252,6 @@ export default function Settings() {
         const cfg = settings.providers[id];
         if (!cfg?.enabled) {
             return { text: t(uiLang, "statusDisabled"), style: styles.badgeOff };
-        }
-        if (id === "gemini" && !settings.providers.gemini.apiKey?.trim()) {
-            return { text: t(uiLang, "statusNoKey"), style: styles.badgeWarn };
-        }
-        if (id === "openai" && !settings.providers.openai.apiKey?.trim()) {
-            return { text: t(uiLang, "statusNoKey"), style: styles.badgeWarn };
         }
         return { text: t(uiLang, "statusReady"), style: styles.badgeOk };
     };
@@ -425,42 +419,51 @@ export default function Settings() {
                 </View>
             </FormSection>
 
-            {/* Provider Priority & Fallback */}
+            {/* Provider Priority & Fallback (Only configured providers shown, no rank numbers) */}
             <FormSection title={t(uiLang, "providersSection")}>
                 <Text style={styles.sectionHint}>{t(uiLang, "providersHint")}</Text>
-                {settings.providerOrder.map((id, idx) => {
+                {visibleProviders.map((id, idx) => {
                     const meta = PROVIDER_META[id];
                     const status = getProviderStatus(id);
                     const isFirst = idx === 0;
-                    const isLast = idx === settings.providerOrder.length - 1;
+                    const isLast = idx === visibleProviders.length - 1;
+                    const showOrderControls = visibleProviders.length > 1;
 
                     return (
                         <View key={id} style={styles.card}>
                             <View style={styles.rowBetween}>
                                 <View style={{ flex: 1, paddingRight: 8 }}>
-                                    <Text style={styles.label}>
-                                        {idx + 1}. {meta.name}
-                                    </Text>
+                                    <Text style={styles.label}>{meta.name}</Text>
                                     <Text style={styles.subLabel}>
                                         {getProviderDescription(id, uiLang)}
                                     </Text>
                                     <Text style={status.style}>{status.text}</Text>
                                 </View>
                                 <View style={styles.row}>
-                                    <TouchableOpacity
-                                        style={[styles.orderBtn, isFirst && styles.orderBtnDisabled]}
-                                        disabled={isFirst}
-                                        onPress={() => moveProvider(idx, -1)}
-                                    >
-                                        <Text style={styles.btnText}>▲</Text>
-                                    </TouchableOpacity>
-                                    <TouchableOpacity
-                                        style={[styles.orderBtn, isLast && styles.orderBtnDisabled]}
-                                        disabled={isLast}
-                                        onPress={() => moveProvider(idx, 1)}
-                                    >
-                                        <Text style={styles.btnText}>▼</Text>
-                                    </TouchableOpacity>
+                                    {showOrderControls && (
+                                        <>
+                                            <TouchableOpacity
+                                                style={[
+                                                    styles.orderBtn,
+                                                    isFirst && styles.orderBtnDisabled,
+                                                ]}
+                                                disabled={isFirst}
+                                                onPress={() => moveVisibleProvider(idx, -1)}
+                                            >
+                                                <Text style={styles.btnText}>▲</Text>
+                                            </TouchableOpacity>
+                                            <TouchableOpacity
+                                                style={[
+                                                    styles.orderBtn,
+                                                    isLast && styles.orderBtnDisabled,
+                                                ]}
+                                                disabled={isLast}
+                                                onPress={() => moveVisibleProvider(idx, 1)}
+                                            >
+                                                <Text style={styles.btnText}>▼</Text>
+                                            </TouchableOpacity>
+                                        </>
+                                    )}
                                     <Switch
                                         value={Boolean(settings.providers[id]?.enabled)}
                                         onValueChange={(v: boolean) => toggleProvider(id, v)}
@@ -506,28 +509,6 @@ export default function Settings() {
             {/* OpenAI / Compatible API Config */}
             <FormSection title={t(uiLang, "openaiSection")}>
                 <View style={styles.card}>
-                    <Text style={styles.label}>{t(uiLang, "quickPresets")}</Text>
-                    <View style={styles.chipWrap}>
-                        <TouchableOpacity
-                            style={styles.chip}
-                            onPress={() => applyOpenAIPreset("openai")}
-                        >
-                            <Text style={styles.chipText}>OpenAI (GPT)</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                            style={styles.chip}
-                            onPress={() => applyOpenAIPreset("groq")}
-                        >
-                            <Text style={styles.chipText}>Groq (Fast/Free)</Text>
-                        </TouchableOpacity>
-                        <TouchableOpacity
-                            style={styles.chip}
-                            onPress={() => applyOpenAIPreset("openrouter")}
-                        >
-                            <Text style={styles.chipText}>OpenRouter</Text>
-                        </TouchableOpacity>
-                    </View>
-
                     <Text style={styles.label}>{t(uiLang, "baseUrlLabel")}</Text>
                     <TextInput
                         style={styles.input}
