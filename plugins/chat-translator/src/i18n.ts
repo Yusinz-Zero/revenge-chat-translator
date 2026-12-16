@@ -43,6 +43,10 @@ const DICT = {
         geminiSection: "Gemini API Settings (Optional)",
         geminiKeyLabel: "Gemini API Key",
         modelLabel: "Model",
+        fetchModels: "Load Available Models",
+        fetchingModels: "Loading models...",
+        modelsLoaded: "Loaded available models",
+        modelsFailed: "Failed to load models",
 
         openaiSection: "OpenAI / GPT / Compatible Settings (Optional)",
         baseUrlLabel: "API Base URL",
@@ -107,6 +111,10 @@ const DICT = {
         geminiSection: "ตั้งค่า Gemini API (ตัวเลือกเสริม)",
         geminiKeyLabel: "Gemini API Key",
         modelLabel: "Model",
+        fetchModels: "ดึงรายชื่อโมเดลที่ใช้ได้กับ Key นี้",
+        fetchingModels: "กำลังโหลดรายชื่อโมเดล...",
+        modelsLoaded: "โหลดรายชื่อโมเดลสำเร็จ",
+        modelsFailed: "ดึงรายชื่อโมเดลไม่สำเร็จ",
 
         openaiSection: "ตั้งค่า OpenAI / GPT / Compatible (ตัวเลือกเสริม)",
         baseUrlLabel: "API Base URL",

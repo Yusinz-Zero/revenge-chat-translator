@@ -13,6 +13,7 @@ import {
     type TranslatorSettings,
 } from "../settings";
 import { clearTranslationCache, translateText } from "../translator";
+import { listGeminiModels } from "../translator/gemini";
 
 const { ScrollView, View, Text, TextInput, TouchableOpacity, Switch, StyleSheet } = ReactNative;
 const { FormSection, FormSwitchRow, FormDivider } = Forms;
@@ -184,6 +185,25 @@ export default function Settings() {
 
     const [channelInput, setChannelInput] = React.useState("");
     const [testing, setTesting] = React.useState(false);
+    const [geminiModels, setGeminiModels] = React.useState([] as string[]);
+    const [loadingModels, setLoadingModels] = React.useState(false);
+
+    const fetchAvailableGeminiModels = async () => {
+        if (loadingModels) return;
+        setLoadingModels(true);
+        try {
+            const list = await listGeminiModels(settings.providers.gemini.apiKey);
+            setGeminiModels(list.slice(0, 12));
+            if (list.length > 0 && !list.includes(settings.providers.gemini.model)) {
+                settings.providers.gemini.model = list[0];
+            }
+            showToast(`${t(uiLang, "modelsLoaded")} (${list.length})`);
+        } catch (err: any) {
+            showToast(`${t(uiLang, "modelsFailed")}: ${err?.message || err}`);
+        } finally {
+            setLoadingModels(false);
+        }
+    };
 
     const addChannel = () => {
         const cleaned = channelInput.trim();
@@ -498,11 +518,38 @@ export default function Settings() {
                         onChangeText={(text: string) => {
                             settings.providers.gemini.model = text;
                         }}
-                        placeholder="gemini-2.5-flash-lite"
+                        placeholder="gemini-2.5-flash"
                         placeholderTextColor="#72767D"
                         autoCapitalize="none"
                         autoCorrect={false}
                     />
+                    <TouchableOpacity
+                        style={[styles.secondaryBtn, { marginBottom: geminiModels.length > 0 ? 10 : 0 }]}
+                        onPress={fetchAvailableGeminiModels}
+                        disabled={loadingModels}
+                    >
+                        <Text style={styles.btnText}>
+                            {loadingModels ? t(uiLang, "fetchingModels") : t(uiLang, "fetchModels")}
+                        </Text>
+                    </TouchableOpacity>
+                    {geminiModels.length > 0 && (
+                        <View style={[styles.chipWrap, { marginBottom: 0 }]}>
+                            {geminiModels.map((m: string) => {
+                                const active = settings.providers.gemini.model === m;
+                                return (
+                                    <TouchableOpacity
+                                        key={m}
+                                        style={[styles.chip, active && styles.chipActive]}
+                                        onPress={() => {
+                                            settings.providers.gemini.model = m;
+                                        }}
+                                    >
+                                        <Text style={styles.chipText}>{m}</Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </View>
+                    )}
                 </View>
             </FormSection>
 

@@ -72,3 +72,35 @@ export async function translateWithGemini(
 
     return translated;
 }
+
+export async function listGeminiModels(apiKey: string): Promise<string[]> {
+    const trimmed = apiKey?.trim();
+    if (!trimmed) {
+        throw new Error("Please enter Gemini API Key first");
+    }
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(trimmed)}`;
+    const res = await fetch(url, { method: "GET" });
+    if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+    }
+
+    const data = await res.json();
+    const models = Array.isArray(data?.models) ? data.models : [];
+
+    return models
+        .filter(
+            (m: any) =>
+                Array.isArray(m?.supportedGenerationMethods) &&
+                m.supportedGenerationMethods.includes("generateContent") &&
+                typeof m?.name === "string" &&
+                /gemini/i.test(m.name)
+        )
+        .map((m: any) => String(m.name).replace(/^models\//i, ""))
+        .sort((a: string, b: string) => {
+            const aFlash = /flash/i.test(a) ? 0 : 1;
+            const bFlash = /flash/i.test(b) ? 0 : 1;
+            if (aFlash !== bFlash) return aFlash - bFlash;
+            return b.localeCompare(a);
+        });
+}
