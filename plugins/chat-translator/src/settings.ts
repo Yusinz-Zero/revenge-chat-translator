@@ -88,7 +88,7 @@ export const DEFAULT_SETTINGS: TranslatorSettings = {
         gemini: {
             enabled: false,
             apiKey: "",
-            model: "gemini-2.0-flash",
+            model: "gemini-2.5-flash-lite",
         },
         openai: {
             enabled: false,

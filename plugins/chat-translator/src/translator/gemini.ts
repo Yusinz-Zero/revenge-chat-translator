@@ -20,7 +20,8 @@ export async function translateWithGemini(
         throw new Error("Gemini API key is not configured");
     }
 
-    const model = config.model?.trim() || "gemini-2.0-flash";
+    const rawModel = config.model?.trim() || "gemini-2.5-flash-lite";
+    const model = rawModel.replace(/^models\//i, "");
     const langLabel = LANG_NAMES[targetLang]
         ? `${LANG_NAMES[targetLang]} (${targetLang})`
         : targetLang;

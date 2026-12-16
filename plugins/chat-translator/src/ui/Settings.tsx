@@ -498,7 +498,7 @@ export default function Settings() {
                         onChangeText={(text: string) => {
                             settings.providers.gemini.model = text;
                         }}
-                        placeholder="gemini-2.0-flash"
+                        placeholder="gemini-2.5-flash-lite"
                         placeholderTextColor="#72767D"
                         autoCapitalize="none"
                         autoCorrect={false}
