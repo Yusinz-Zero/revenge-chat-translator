@@ -8,8 +8,9 @@ import { t, type UILang } from "../i18n";
 import { translateChannelHistory } from "../patches/autoTranslate";
 import {
     COMMON_LANGUAGES,
-    PROVIDER_META,
-    type ProviderId,
+    createProviderId,
+    type CustomProvider,
+    type CustomProviderKind,
     type TranslatorSettings,
 } from "../settings";
 import { clearTranslationCache, translateText } from "../translator";
@@ -32,6 +33,14 @@ const styles = StyleSheet.create({
         padding: 12,
         marginVertical: 6,
     },
+    editorCard: {
+        backgroundColor: "rgba(88, 101, 242, 0.12)",
+        borderRadius: 12,
+        padding: 14,
+        marginVertical: 8,
+        borderWidth: 1,
+        borderColor: "rgba(88, 101, 242, 0.45)",
+    },
     sectionHint: {
         color: "#949BA4",
         fontSize: 12,
@@ -43,6 +52,12 @@ const styles = StyleSheet.create({
         fontSize: 14,
         fontWeight: "600",
         marginBottom: 6,
+    },
+    editorTitle: {
+        color: "#FFFFFF",
+        fontSize: 15,
+        fontWeight: "700",
+        marginBottom: 10,
     },
     subLabel: {
         color: "#949BA4",
@@ -106,9 +121,18 @@ const styles = StyleSheet.create({
         alignItems: "center",
         justifyContent: "center",
     },
+    smallEditBtn: {
+        backgroundColor: "rgba(128, 132, 142, 0.28)",
+        borderRadius: 7,
+        paddingHorizontal: 10,
+        paddingVertical: 6,
+        marginRight: 8,
+        alignItems: "center",
+        justifyContent: "center",
+    },
     dangerBtn: {
         backgroundColor: "#DA373C",
-        borderRadius: 8,
+        borderRadius: 7,
         paddingHorizontal: 10,
         paddingVertical: 6,
         alignItems: "center",
@@ -137,12 +161,6 @@ const styles = StyleSheet.create({
         fontWeight: "600",
         marginTop: 2,
     },
-    badgeWarn: {
-        color: "#F0B232",
-        fontSize: 11,
-        fontWeight: "600",
-        marginTop: 2,
-    },
     badgeOff: {
         color: "#949BA4",
         fontSize: 11,
@@ -155,6 +173,14 @@ const styles = StyleSheet.create({
         paddingVertical: 8,
         borderBottomWidth: 1,
         borderBottomColor: "rgba(148, 155, 164, 0.16)",
+    },
+    cardActions: {
+        flexDirection: "row",
+        alignItems: "center",
+        marginTop: 10,
+        paddingTop: 8,
+        borderTopWidth: 1,
+        borderTopColor: "rgba(148, 155, 164, 0.16)",
     },
 });
 
@@ -173,29 +199,73 @@ function resolveChannelDisplay(channelId: string, uiLang: UILang): string {
     }
 }
 
-function getProviderDescription(id: ProviderId, uiLang: UILang): string {
-    if (id === "google") return t(uiLang, "providerDescGoogle");
-    if (id === "gemini") return t(uiLang, "providerDescGemini");
-    return t(uiLang, "providerDescOpenAI");
-}
-
 export default function Settings() {
     const settings = useProxy(storage) as unknown as TranslatorSettings;
     const uiLang: UILang = settings.uiLang === "th" ? "th" : "en";
 
     const [channelInput, setChannelInput] = React.useState("");
     const [testing, setTesting] = React.useState(false);
+
+    // Add / Edit Provider modal-like inline editor state
+    const [editorOpen, setEditorOpen] = React.useState(false);
+    const [editingId, setEditingId] = React.useState(null as string | null);
+    const [draftKind, setDraftKind] = React.useState("openai" as CustomProviderKind);
+    const [draftName, setDraftName] = React.useState("");
+    const [draftBaseUrl, setDraftBaseUrl] = React.useState("https://api.openai.com/v1");
+    const [draftApiKey, setDraftApiKey] = React.useState("");
+    const [draftModel, setDraftModel] = React.useState("gpt-4o-mini");
     const [geminiModels, setGeminiModels] = React.useState([] as string[]);
     const [loadingModels, setLoadingModels] = React.useState(false);
 
-    const fetchAvailableGeminiModels = async () => {
+    const openAddEditor = () => {
+        setEditingId(null);
+        setDraftKind("openai");
+        setDraftName("");
+        setDraftBaseUrl("https://api.openai.com/v1");
+        setDraftApiKey("");
+        setDraftModel("gpt-4o-mini");
+        setGeminiModels([]);
+        setEditorOpen(true);
+    };
+
+    const openEditEditor = (prov: CustomProvider) => {
+        setEditingId(prov.id);
+        setDraftKind(prov.kind);
+        setDraftName(prov.name);
+        setDraftBaseUrl(prov.baseUrl || "https://api.openai.com/v1");
+        setDraftApiKey(prov.apiKey);
+        setDraftModel(prov.model);
+        setGeminiModels([]);
+        setEditorOpen(true);
+    };
+
+    const closeEditor = () => {
+        setEditorOpen(false);
+        setEditingId(null);
+        setGeminiModels([]);
+    };
+
+    const switchDraftKind = (kind: CustomProviderKind) => {
+        setDraftKind(kind);
+        setGeminiModels([]);
+        if (!editingId) {
+            if (kind === "gemini") {
+                setDraftModel("gemini-2.5-flash");
+            } else {
+                setDraftBaseUrl("https://api.openai.com/v1");
+                setDraftModel("gpt-4o-mini");
+            }
+        }
+    };
+
+    const fetchDraftGeminiModels = async () => {
         if (loadingModels) return;
         setLoadingModels(true);
         try {
-            const list = await listGeminiModels(settings.providers.gemini.apiKey);
+            const list = await listGeminiModels(draftApiKey);
             setGeminiModels(list.slice(0, 12));
-            if (list.length > 0 && !list.includes(settings.providers.gemini.model)) {
-                settings.providers.gemini.model = list[0];
+            if (list.length > 0 && !list.includes(draftModel)) {
+                setDraftModel(list[0]);
             }
             showToast(`${t(uiLang, "modelsLoaded")} (${list.length})`);
         } catch (err: any) {
@@ -203,6 +273,112 @@ export default function Settings() {
         } finally {
             setLoadingModels(false);
         }
+    };
+
+    const saveDraftProvider = () => {
+        const name = draftName.trim();
+        const apiKey = draftApiKey.trim();
+        const model = draftModel.trim();
+        const baseUrl = draftBaseUrl.trim();
+
+        if (!name) {
+            showToast(t(uiLang, "errNameRequired"));
+            return;
+        }
+        if (!apiKey) {
+            showToast(t(uiLang, "errKeyRequired"));
+            return;
+        }
+        if (draftKind === "openai" && !/^https?:\/\/.+/i.test(baseUrl)) {
+            showToast(t(uiLang, "errUrlInvalid"));
+            return;
+        }
+        if (!model) {
+            showToast(t(uiLang, "errModelRequired"));
+            return;
+        }
+
+        const currentList = Array.isArray(settings.customProviders)
+            ? [...settings.customProviders]
+            : [];
+
+        if (editingId) {
+            const updated = currentList.map((p) =>
+                p.id === editingId
+                    ? {
+                          ...p,
+                          kind: draftKind,
+                          name,
+                          apiKey,
+                          model,
+                          baseUrl: draftKind === "openai" ? baseUrl : undefined,
+                      }
+                    : p
+            );
+            settings.customProviders = updated;
+            showToast(t(uiLang, "providerUpdated"));
+        } else {
+            const newId = createProviderId();
+            const created: CustomProvider = {
+                id: newId,
+                kind: draftKind,
+                name,
+                enabled: true,
+                apiKey,
+                model,
+                baseUrl: draftKind === "openai" ? baseUrl : undefined,
+            };
+            settings.customProviders = [...currentList, created];
+            // Put newly added provider at the top of priority order above Google
+            const order = Array.isArray(settings.providerOrder)
+                ? settings.providerOrder.filter((id) => id !== newId)
+                : ["google"];
+            settings.providerOrder = [newId, ...order];
+            showToast(t(uiLang, "providerAdded"));
+        }
+
+        clearTranslationCache();
+        closeEditor();
+    };
+
+    const removeCustomProvider = (id: string) => {
+        settings.customProviders = (settings.customProviders || []).filter((p) => p.id !== id);
+        settings.providerOrder = (settings.providerOrder || ["google"]).filter(
+            (pid) => pid !== id
+        );
+        if (editingId === id) {
+            closeEditor();
+        }
+        clearTranslationCache();
+        showToast(t(uiLang, "providerRemoved"));
+    };
+
+    const toggleProvider = (id: string, value: boolean) => {
+        if (id === "google") {
+            settings.googleEnabled = value;
+            return;
+        }
+        settings.customProviders = (settings.customProviders || []).map((p) =>
+            p.id === id ? { ...p, enabled: value } : p
+        );
+    };
+
+    const customById = new Map<string, CustomProvider>(
+        (settings.customProviders || []).map((p) => [p.id, p])
+    );
+    const orderedIds = (settings.providerOrder || ["google"]).filter(
+        (id) => id === "google" || customById.has(id)
+    );
+    if (!orderedIds.includes("google")) orderedIds.push("google");
+
+    const moveProvider = (index: number, direction: -1 | 1) => {
+        const target = index + direction;
+        if (target < 0 || target >= orderedIds.length) return;
+        const next = [...orderedIds];
+        const tmp = next[index];
+        next[index] = next[target];
+        next[target] = tmp;
+        settings.providerOrder = next;
     };
 
     const addChannel = () => {
@@ -226,34 +402,6 @@ export default function Settings() {
         showToast(t(uiLang, "channelRemoved"));
     };
 
-    const isProviderConfigured = (id: ProviderId): boolean => {
-        if (id === "google") return true;
-        if (id === "gemini") return Boolean(settings.providers.gemini.apiKey?.trim());
-        return Boolean(settings.providers.openai.apiKey?.trim());
-    };
-
-    const visibleProviders = settings.providerOrder.filter((id) => isProviderConfigured(id));
-
-    const moveVisibleProvider = (visibleIdx: number, direction: -1 | 1) => {
-        const targetVisibleIdx = visibleIdx + direction;
-        if (targetVisibleIdx < 0 || targetVisibleIdx >= visibleProviders.length) return;
-
-        const idA = visibleProviders[visibleIdx];
-        const idB = visibleProviders[targetVisibleIdx];
-        const next = [...settings.providerOrder];
-        const idxA = next.indexOf(idA);
-        const idxB = next.indexOf(idB);
-        if (idxA === -1 || idxB === -1) return;
-
-        next[idxA] = idB;
-        next[idxB] = idA;
-        settings.providerOrder = next;
-    };
-
-    const toggleProvider = (id: ProviderId, value: boolean) => {
-        settings.providers[id].enabled = value;
-    };
-
     const runTestTranslation = async () => {
         if (testing) return;
         setTesting(true);
@@ -266,14 +414,6 @@ export default function Settings() {
         } finally {
             setTesting(false);
         }
-    };
-
-    const getProviderStatus = (id: ProviderId): { text: string; style: any } => {
-        const cfg = settings.providers[id];
-        if (!cfg?.enabled) {
-            return { text: t(uiLang, "statusDisabled"), style: styles.badgeOff };
-        }
-        return { text: t(uiLang, "statusReady"), style: styles.badgeOk };
     };
 
     return (
@@ -439,25 +579,38 @@ export default function Settings() {
                 </View>
             </FormSection>
 
-            {/* Provider Priority & Fallback (Only configured providers shown, no rank numbers) */}
+            {/* Translation Providers List + Add/Edit/Remove */}
             <FormSection title={t(uiLang, "providersSection")}>
                 <Text style={styles.sectionHint}>{t(uiLang, "providersHint")}</Text>
-                {visibleProviders.map((id, idx) => {
-                    const meta = PROVIDER_META[id];
-                    const status = getProviderStatus(id);
+
+                {orderedIds.map((id, idx) => {
+                    const isGoogle = id === "google";
+                    const custom = isGoogle ? null : customById.get(id) || null;
+                    if (!isGoogle && !custom) return null;
+
                     const isFirst = idx === 0;
-                    const isLast = idx === visibleProviders.length - 1;
-                    const showOrderControls = visibleProviders.length > 1;
+                    const isLast = idx === orderedIds.length - 1;
+                    const showOrderControls = orderedIds.length > 1;
+                    const isEnabled = isGoogle
+                        ? Boolean(settings.googleEnabled)
+                        : Boolean(custom?.enabled);
+
+                    const title = isGoogle ? "Google Translate" : custom!.name;
+                    const subtitle = isGoogle
+                        ? t(uiLang, "providerDescGoogle")
+                        : `${custom!.kind === "gemini" ? "Gemini" : "Other"} · ${custom!.model}`;
 
                     return (
                         <View key={id} style={styles.card}>
                             <View style={styles.rowBetween}>
                                 <View style={{ flex: 1, paddingRight: 8 }}>
-                                    <Text style={styles.label}>{meta.name}</Text>
-                                    <Text style={styles.subLabel}>
-                                        {getProviderDescription(id, uiLang)}
+                                    <Text style={styles.label}>{title}</Text>
+                                    <Text style={styles.subLabel}>{subtitle}</Text>
+                                    <Text style={isEnabled ? styles.badgeOk : styles.badgeOff}>
+                                        {isEnabled
+                                            ? t(uiLang, "statusReady")
+                                            : t(uiLang, "statusDisabled")}
                                     </Text>
-                                    <Text style={status.style}>{status.text}</Text>
                                 </View>
                                 <View style={styles.row}>
                                     {showOrderControls && (
@@ -468,7 +621,7 @@ export default function Settings() {
                                                     isFirst && styles.orderBtnDisabled,
                                                 ]}
                                                 disabled={isFirst}
-                                                onPress={() => moveVisibleProvider(idx, -1)}
+                                                onPress={() => moveProvider(idx, -1)}
                                             >
                                                 <Text style={styles.btnText}>▲</Text>
                                             </TouchableOpacity>
@@ -478,124 +631,178 @@ export default function Settings() {
                                                     isLast && styles.orderBtnDisabled,
                                                 ]}
                                                 disabled={isLast}
-                                                onPress={() => moveVisibleProvider(idx, 1)}
+                                                onPress={() => moveProvider(idx, 1)}
                                             >
                                                 <Text style={styles.btnText}>▼</Text>
                                             </TouchableOpacity>
                                         </>
                                     )}
                                     <Switch
-                                        value={Boolean(settings.providers[id]?.enabled)}
+                                        value={isEnabled}
                                         onValueChange={(v: boolean) => toggleProvider(id, v)}
                                     />
                                 </View>
                             </View>
+
+                            {!isGoogle && custom && (
+                                <View style={styles.cardActions}>
+                                    <TouchableOpacity
+                                        style={styles.smallEditBtn}
+                                        onPress={() => openEditEditor(custom)}
+                                    >
+                                        <Text style={styles.btnText}>{t(uiLang, "edit")}</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity
+                                        style={styles.dangerBtn}
+                                        onPress={() => removeCustomProvider(custom.id)}
+                                    >
+                                        <Text style={styles.btnText}>{t(uiLang, "remove")}</Text>
+                                    </TouchableOpacity>
+                                </View>
+                            )}
                         </View>
                     );
                 })}
-            </FormSection>
 
-            {/* Gemini API Config */}
-            <FormSection title={t(uiLang, "geminiSection")}>
-                <View style={styles.card}>
-                    <Text style={styles.label}>{t(uiLang, "geminiKeyLabel")}</Text>
-                    <TextInput
-                        style={styles.input}
-                        value={settings.providers.gemini.apiKey}
-                        onChangeText={(text: string) => {
-                            settings.providers.gemini.apiKey = text;
-                        }}
-                        placeholder="AIza..."
-                        placeholderTextColor="#72767D"
-                        secureTextEntry
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                    />
-                    <Text style={styles.label}>{t(uiLang, "modelLabel")}</Text>
-                    <TextInput
-                        style={styles.input}
-                        value={settings.providers.gemini.model}
-                        onChangeText={(text: string) => {
-                            settings.providers.gemini.model = text;
-                        }}
-                        placeholder="gemini-2.5-flash"
-                        placeholderTextColor="#72767D"
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                    />
+                {!editorOpen ? (
                     <TouchableOpacity
-                        style={[styles.secondaryBtn, { marginBottom: geminiModels.length > 0 ? 10 : 0 }]}
-                        onPress={fetchAvailableGeminiModels}
-                        disabled={loadingModels}
+                        style={[styles.primaryBtn, { marginTop: 8 }]}
+                        onPress={openAddEditor}
                     >
-                        <Text style={styles.btnText}>
-                            {loadingModels ? t(uiLang, "fetchingModels") : t(uiLang, "fetchModels")}
-                        </Text>
+                        <Text style={styles.btnText}>{t(uiLang, "addProviderBtn")}</Text>
                     </TouchableOpacity>
-                    {geminiModels.length > 0 && (
-                        <View style={[styles.chipWrap, { marginBottom: 0 }]}>
-                            {geminiModels.map((m: string) => {
-                                const active = settings.providers.gemini.model === m;
-                                return (
-                                    <TouchableOpacity
-                                        key={m}
-                                        style={[styles.chip, active && styles.chipActive]}
-                                        onPress={() => {
-                                            settings.providers.gemini.model = m;
-                                        }}
-                                    >
-                                        <Text style={styles.chipText}>{m}</Text>
-                                    </TouchableOpacity>
-                                );
-                            })}
+                ) : (
+                    <View style={styles.editorCard}>
+                        <Text style={styles.editorTitle}>
+                            {editingId
+                                ? t(uiLang, "editProviderTitle")
+                                : t(uiLang, "addProviderTitle")}
+                        </Text>
+
+                        <Text style={styles.label}>{t(uiLang, "providerTypeLabel")}</Text>
+                        <View style={styles.chipWrap}>
+                            <TouchableOpacity
+                                style={[styles.chip, draftKind === "openai" && styles.chipActive]}
+                                onPress={() => switchDraftKind("openai")}
+                            >
+                                <Text style={styles.chipText}>{t(uiLang, "typeOther")}</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={[styles.chip, draftKind === "gemini" && styles.chipActive]}
+                                onPress={() => switchDraftKind("gemini")}
+                            >
+                                <Text style={styles.chipText}>{t(uiLang, "typeGemini")}</Text>
+                            </TouchableOpacity>
                         </View>
-                    )}
-                </View>
-            </FormSection>
 
-            {/* OpenAI / Compatible API Config */}
-            <FormSection title={t(uiLang, "openaiSection")}>
-                <View style={styles.card}>
-                    <Text style={styles.label}>{t(uiLang, "baseUrlLabel")}</Text>
-                    <TextInput
-                        style={styles.input}
-                        value={settings.providers.openai.baseUrl}
-                        onChangeText={(text: string) => {
-                            settings.providers.openai.baseUrl = text;
-                        }}
-                        placeholder="https://api.openai.com/v1"
-                        placeholderTextColor="#72767D"
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                    />
+                        <Text style={styles.label}>{t(uiLang, "providerNameLabel")}</Text>
+                        <TextInput
+                            style={styles.input}
+                            value={draftName}
+                            onChangeText={setDraftName}
+                            placeholder={
+                                draftKind === "gemini"
+                                    ? t(uiLang, "providerNamePlaceholderGemini")
+                                    : t(uiLang, "providerNamePlaceholderOther")
+                            }
+                            placeholderTextColor="#72767D"
+                        />
 
-                    <Text style={styles.label}>{t(uiLang, "apiKeyLabel")}</Text>
-                    <TextInput
-                        style={styles.input}
-                        value={settings.providers.openai.apiKey}
-                        onChangeText={(text: string) => {
-                            settings.providers.openai.apiKey = text;
-                        }}
-                        placeholder="sk-..."
-                        placeholderTextColor="#72767D"
-                        secureTextEntry
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                    />
+                        {draftKind === "openai" && (
+                            <>
+                                <Text style={styles.label}>{t(uiLang, "baseUrlLabel")}</Text>
+                                <TextInput
+                                    style={styles.input}
+                                    value={draftBaseUrl}
+                                    onChangeText={setDraftBaseUrl}
+                                    placeholder="https://api.openai.com/v1"
+                                    placeholderTextColor="#72767D"
+                                    autoCapitalize="none"
+                                    autoCorrect={false}
+                                />
+                            </>
+                        )}
 
-                    <Text style={styles.label}>{t(uiLang, "modelLabel")}</Text>
-                    <TextInput
-                        style={styles.input}
-                        value={settings.providers.openai.model}
-                        onChangeText={(text: string) => {
-                            settings.providers.openai.model = text;
-                        }}
-                        placeholder="gpt-4o-mini"
-                        placeholderTextColor="#72767D"
-                        autoCapitalize="none"
-                        autoCorrect={false}
-                    />
-                </View>
+                        <Text style={styles.label}>{t(uiLang, "apiKeyLabel")}</Text>
+                        <TextInput
+                            style={styles.input}
+                            value={draftApiKey}
+                            onChangeText={setDraftApiKey}
+                            placeholder={draftKind === "gemini" ? "AIza..." : "sk-..."}
+                            placeholderTextColor="#72767D"
+                            secureTextEntry
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                        />
+
+                        <Text style={styles.label}>{t(uiLang, "modelLabel")}</Text>
+                        <TextInput
+                            style={styles.input}
+                            value={draftModel}
+                            onChangeText={setDraftModel}
+                            placeholder={
+                                draftKind === "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini"
+                            }
+                            placeholderTextColor="#72767D"
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                        />
+
+                        {draftKind === "gemini" && (
+                            <>
+                                <TouchableOpacity
+                                    style={[
+                                        styles.secondaryBtn,
+                                        { marginBottom: geminiModels.length > 0 ? 10 : 12 },
+                                    ]}
+                                    onPress={fetchDraftGeminiModels}
+                                    disabled={loadingModels}
+                                >
+                                    <Text style={styles.btnText}>
+                                        {loadingModels
+                                            ? t(uiLang, "fetchingModels")
+                                            : t(uiLang, "fetchModels")}
+                                    </Text>
+                                </TouchableOpacity>
+
+                                {geminiModels.length > 0 && (
+                                    <View style={styles.chipWrap}>
+                                        {geminiModels.map((m: string) => {
+                                            const active = draftModel === m;
+                                            return (
+                                                <TouchableOpacity
+                                                    key={m}
+                                                    style={[
+                                                        styles.chip,
+                                                        active && styles.chipActive,
+                                                    ]}
+                                                    onPress={() => setDraftModel(m)}
+                                                >
+                                                    <Text style={styles.chipText}>{m}</Text>
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                    </View>
+                                )}
+                            </>
+                        )}
+
+                        <View style={styles.row}>
+                            <TouchableOpacity
+                                style={[styles.primaryBtn, { flex: 1, marginRight: 8 }]}
+                                onPress={saveDraftProvider}
+                            >
+                                <Text style={styles.btnText}>{t(uiLang, "save")}</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={[styles.secondaryBtn, { flex: 1 }]}
+                                onPress={closeEditor}
+                            >
+                                <Text style={styles.btnText}>{t(uiLang, "cancel")}</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                )}
             </FormSection>
 
             {/* Tools */}

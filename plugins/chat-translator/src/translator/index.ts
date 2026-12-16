@@ -1,12 +1,12 @@
-import { getSettings, PROVIDER_META, type ProviderId } from "../settings";
 import { t } from "../i18n";
-import { translateWithGoogle } from "./google";
+import { getSettings } from "../settings";
 import { translateWithGemini } from "./gemini";
+import { translateWithGoogle } from "./google";
 import { translateWithOpenAI } from "./openai";
 
 export interface TranslationResult {
     translatedText: string;
-    providerId: ProviderId;
+    providerId: string;
     providerName: string;
 }
 
@@ -44,9 +44,6 @@ export function clearTranslationCache(): void {
     translationCache.clear();
 }
 
-/**
- * Formats original text + italicized translation on the next line.
- */
 export function formatTranslatedContent(
     original: string,
     translated: string,
@@ -69,10 +66,6 @@ export function formatTranslatedContent(
     return `${original}\n${italicLines}${suffix}`;
 }
 
-/**
- * Checks whether a message has meaningful translatable text
- * (ignores pure URLs, mentions, custom emojis, numbers/punctuation).
- */
 export function isTranslatableText(content: string): boolean {
     if (!content || !content.trim()) return false;
 
@@ -87,10 +80,6 @@ export function isTranslatableText(content: string): boolean {
     return stripped.length > 0;
 }
 
-/**
- * Lightweight heuristic to skip auto-translating messages already written
- * predominantly in the target language.
- */
 export function isLikelyTargetLanguage(text: string, targetLang: string): boolean {
     const cleaned = text
         .replace(/https?:\/\/\S+/gi, "")
@@ -144,10 +133,6 @@ async function runWithTimeout<T>(
     }
 }
 
-/**
- * Translates text by trying enabled providers in the user's configured priority order.
- * If provider #1 fails, automatically falls back to provider #2, then #3, etc.
- */
 export async function translateText(text: string): Promise<TranslationResult> {
     const settings = getSettings();
     const targetLang = settings.targetLang?.trim() || "th";
@@ -158,39 +143,75 @@ export async function translateText(text: string): Promise<TranslationResult> {
         return cached;
     }
 
-    const order = settings.providerOrder || ["google", "gemini", "openai"];
+    const order = settings.providerOrder || ["google"];
+    const customList = settings.customProviders || [];
     const errors: string[] = [];
     let attempted = 0;
 
     for (const providerId of order) {
-        const providerCfg = settings.providers?.[providerId];
-        if (!providerCfg?.enabled) continue;
+        if (providerId === "google") {
+            if (!settings.googleEnabled) continue;
 
-        if (providerId === "gemini" && !settings.providers.gemini.apiKey?.trim()) {
-            errors.push("Gemini: ยังไม่ได้ใส่ API Key");
+            attempted++;
+            try {
+                const translatedText = await runWithTimeout(
+                    (signal) => translateWithGoogle(text, targetLang, signal),
+                    REQUEST_TIMEOUT_MS
+                );
+                const result: TranslationResult = {
+                    translatedText,
+                    providerId: "google",
+                    providerName: "Google Translate",
+                };
+                if (translationCache.size >= MAX_CACHE_ENTRIES) {
+                    const firstKey = translationCache.keys().next().value;
+                    if (firstKey) translationCache.delete(firstKey);
+                }
+                translationCache.set(cacheKey, result);
+                return result;
+            } catch (err: any) {
+                const reason = err?.message || String(err);
+                console.warn("[ChatTranslator] Google Translate failed:", reason);
+                errors.push(`Google: ${reason}`);
+            }
             continue;
         }
-        if (providerId === "openai" && !settings.providers.openai.apiKey?.trim()) {
-            errors.push("OpenAI: ยังไม่ได้ใส่ API Key");
-            continue;
-        }
+
+        const custom = customList.find((p) => p.id === providerId);
+        if (!custom || !custom.enabled || !custom.apiKey?.trim()) continue;
 
         attempted++;
         try {
             const translatedText = await runWithTimeout((signal) => {
-                if (providerId === "google") {
-                    return translateWithGoogle(text, targetLang, signal);
+                if (custom.kind === "gemini") {
+                    return translateWithGemini(
+                        text,
+                        targetLang,
+                        {
+                            enabled: true,
+                            apiKey: custom.apiKey,
+                            model: custom.model,
+                        },
+                        signal
+                    );
                 }
-                if (providerId === "gemini") {
-                    return translateWithGemini(text, targetLang, settings.providers.gemini, signal);
-                }
-                return translateWithOpenAI(text, targetLang, settings.providers.openai, signal);
+                return translateWithOpenAI(
+                    text,
+                    targetLang,
+                    {
+                        enabled: true,
+                        baseUrl: custom.baseUrl || "https://api.openai.com/v1",
+                        apiKey: custom.apiKey,
+                        model: custom.model,
+                    },
+                    signal
+                );
             }, REQUEST_TIMEOUT_MS);
 
             const result: TranslationResult = {
                 translatedText,
-                providerId,
-                providerName: PROVIDER_META[providerId].name,
+                providerId: custom.id,
+                providerName: custom.name || (custom.kind === "gemini" ? "Gemini" : "AI"),
             };
 
             if (translationCache.size >= MAX_CACHE_ENTRIES) {
@@ -198,18 +219,17 @@ export async function translateText(text: string): Promise<TranslationResult> {
                 if (firstKey) translationCache.delete(firstKey);
             }
             translationCache.set(cacheKey, result);
-
             return result;
         } catch (err: any) {
             const reason = err?.message || String(err);
-            console.warn(`[ChatTranslator] Provider "${providerId}" failed, trying fallback:`, reason);
-            errors.push(`${PROVIDER_META[providerId].shortName}: ${reason}`);
+            console.warn(`[ChatTranslator] Provider "${custom.name}" failed:`, reason);
+            errors.push(`${custom.name}: ${reason}`);
         }
     }
 
     if (attempted === 0) {
-        throw new Error("ไม่มีตัวแปลที่เปิดใช้งานและพร้อมใช้ (กรุณาตรวจสอบหน้าตั้งค่าปลั๊กอิน)");
+        throw new Error(t(settings.uiLang, "noEnabledProviders"));
     }
 
-    throw new Error(`แปลไม่สำเร็จทุกตัวแปล (${errors.join(" | ")})`);
+    throw new Error(`${t(settings.uiLang, "allProvidersFailed")} (${errors.join(" | ")})`);
 }
