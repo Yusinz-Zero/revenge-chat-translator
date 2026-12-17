@@ -36,6 +36,7 @@ export interface TranslatorSettings {
     skipOwnMessages: boolean;
     skipSameLanguage: boolean;
     autoUseFreeOnly: boolean;
+    persistCache: boolean;
     autoTranslateChannels: string[];
     googleEnabled: boolean;
     customProviders: CustomProvider[];
@@ -60,6 +61,7 @@ export const DEFAULT_SETTINGS: TranslatorSettings = {
     skipOwnMessages: true,
     skipSameLanguage: true,
     autoUseFreeOnly: false,
+    persistCache: true,
     autoTranslateChannels: [],
     googleEnabled: true,
     customProviders: [],
@@ -95,6 +97,9 @@ export function initSettings(): void {
     }
     if (typeof storage.autoUseFreeOnly !== "boolean") {
         storage.autoUseFreeOnly = DEFAULT_SETTINGS.autoUseFreeOnly;
+    }
+    if (typeof storage.persistCache !== "boolean") {
+        storage.persistCache = DEFAULT_SETTINGS.persistCache;
     }
     if (!Array.isArray(storage.autoTranslateChannels)) {
         storage.autoTranslateChannels = [];

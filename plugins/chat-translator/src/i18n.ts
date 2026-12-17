@@ -18,6 +18,9 @@ const DICT = {
         skipSameLangDesc: "Saves API quota when messages are already in your target language",
         autoFreeOnly: "Auto-Translate: Free Translator Only",
         autoFreeOnlyDesc: "Use Google Translate for Auto-Translate and save AI providers for Long-Press",
+        persistCache: "Save Translated Messages (Persistent Cache)",
+        persistCacheDesc: "Remembers up to 1,000 translations across app restarts so it won't re-translate or waste API quota",
+        savedCount: "saved",
 
         targetLangSection: "Target Language",
         targetLangLabel: "Language Code (e.g. th, en, ja, ko, zh-CN)",
@@ -106,6 +109,9 @@ const DICT = {
         skipSameLangDesc: "ช่วยประหยัดโควต้า API เมื่อข้อความเป็นภาษาเป้าหมายอยู่แล้ว",
         autoFreeOnly: "โหมด Auto ใช้เฉพาะ Google Translate",
         autoFreeOnlyDesc: "แยกให้โหมดแปลทั้งห้องใช้ตัวฟรีที่ไม่ติดลิมิต และเก็บ AI ไว้ใช้ตอนกดค้างแปลเอง",
+        persistCache: "บันทึกคำแปลไว้ในเครื่อง (Persistent Cache)",
+        persistCacheDesc: "จำคำแปลได้สูงสุด 1,000 ข้อความแม้ปิด-เปิดแอปใหม่ ไม่ต้องเปลืองโควต้า API แปลซ้ำ",
+        savedCount: "รายการ",
 
         targetLangSection: "ภาษาเป้าหมาย (Target Language)",
         targetLangLabel: "รหัสภาษา (เช่น th, en, ja, ko, zh-CN)",

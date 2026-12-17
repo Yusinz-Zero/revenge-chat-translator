@@ -1,3 +1,4 @@
+import { storage } from "@vendetta/plugin";
 import { t } from "../i18n";
 import { getSettings } from "../settings";
 import { translateBatchWithDeepL, translateWithDeepL } from "./deepl";
@@ -20,12 +21,82 @@ export interface TranslatedMessageRecord {
     providerName: string;
 }
 
-const MAX_CACHE_ENTRIES = 500;
+const MAX_CACHE_ENTRIES = 1000;
 const MAX_MESSAGE_RECORDS = 600;
 const REQUEST_TIMEOUT_MS = 18000;
+const CACHE_SAVE_DEBOUNCE_MS = 800;
+
+interface CompactCacheEntry {
+    t: string;
+    p: string;
+    id: string;
+}
 
 const translationCache = new Map<string, TranslationResult>();
 export const translatedMessages = new Map<string, TranslatedMessageRecord>();
+let persistTimer: any = null;
+
+export function loadPersistedCache(): void {
+    try {
+        const settings = getSettings();
+        if (!settings.persistCache) return;
+
+        const saved = storage.persistedCache;
+        if (!saved || typeof saved !== "object") return;
+
+        const entries = Object.entries(saved) as Array<[string, CompactCacheEntry]>;
+        const start = Math.max(0, entries.length - MAX_CACHE_ENTRIES);
+        for (let i = start; i < entries.length; i++) {
+            const [key, val] = entries[i];
+            if (val && typeof val.t === "string" && val.t.trim()) {
+                translationCache.set(key, {
+                    translatedText: val.t,
+                    providerName: typeof val.p === "string" ? val.p : "Saved",
+                    providerId: typeof val.id === "string" ? val.id : "cached",
+                });
+            }
+        }
+    } catch (err) {
+        console.warn("[ChatTranslator] Failed to load persisted cache:", err);
+    }
+}
+
+export function flushPersistedCache(): void {
+    if (persistTimer) {
+        clearTimeout(persistTimer);
+        persistTimer = null;
+    }
+    try {
+        const settings = getSettings();
+        if (!settings.persistCache) return;
+
+        const out: Record<string, CompactCacheEntry> = {};
+        for (const [key, val] of translationCache.entries()) {
+            out[key] = {
+                t: val.translatedText,
+                p: val.providerName,
+                id: val.providerId,
+            };
+        }
+        storage.persistedCache = out;
+    } catch (err) {
+        console.warn("[ChatTranslator] Failed to persist cache:", err);
+    }
+}
+
+function schedulePersistCache(): void {
+    const settings = getSettings();
+    if (!settings.persistCache) return;
+    if (persistTimer) clearTimeout(persistTimer);
+    persistTimer = setTimeout(() => {
+        persistTimer = null;
+        flushPersistedCache();
+    }, CACHE_SAVE_DEBOUNCE_MS);
+}
+
+export function getCacheSize(): number {
+    return translationCache.size;
+}
 
 export function getMessageKey(channelId: string, messageId: string): string {
     return `${channelId}:${messageId}`;
@@ -50,14 +121,27 @@ export function forgetTranslatedMessage(channelId: string, messageId: string): v
 
 export function clearTranslationCache(): void {
     translationCache.clear();
+    if (persistTimer) {
+        clearTimeout(persistTimer);
+        persistTimer = null;
+    }
+    try {
+        storage.persistedCache = {};
+    } catch {
+        // ignore storage errors
+    }
 }
 
 function cacheSet(key: string, value: TranslationResult): void {
-    if (translationCache.size >= MAX_CACHE_ENTRIES && !translationCache.has(key)) {
+    if (translationCache.has(key)) {
+        // Refresh LRU order
+        translationCache.delete(key);
+    } else if (translationCache.size >= MAX_CACHE_ENTRIES) {
         const firstKey = translationCache.keys().next().value;
         if (firstKey) translationCache.delete(firstKey);
     }
     translationCache.set(key, value);
+    schedulePersistCache();
 }
 
 export function formatTranslatedContent(
@@ -160,14 +244,17 @@ function getEffectiveOrder(mode: TranslationMode): string[] {
 
 export async function translateText(
     text: string,
-    mode: TranslationMode = "manual"
+    mode: TranslationMode = "manual",
+    bypassCache = false
 ): Promise<TranslationResult> {
     const settings = getSettings();
     const targetLang = settings.targetLang?.trim() || "th";
-    const cacheKey = `${mode === "auto" && settings.autoUseFreeOnly ? "free" : "any"}::${targetLang}::${text}`;
+    const cacheKey = `${targetLang}::${text}`;
 
-    const cached = translationCache.get(cacheKey);
-    if (cached) return cached;
+    if (!bypassCache) {
+        const cached = translationCache.get(cacheKey);
+        if (cached) return cached;
+    }
 
     const order = getEffectiveOrder(mode);
     const customList = settings.customProviders || [];
@@ -274,7 +361,7 @@ export async function translateTextsBatch(
 
     const settings = getSettings();
     const targetLang = settings.targetLang?.trim() || "th";
-    const cachePrefix = `${mode === "auto" && settings.autoUseFreeOnly ? "free" : "any"}::${targetLang}::`;
+    const cachePrefix = `${targetLang}::`;
 
     const results: Array<TranslationResult | null> = new Array(texts.length).fill(null);
     const missingIndices: number[] = [];

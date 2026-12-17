@@ -13,7 +13,7 @@ import {
     type CustomProviderKind,
     type TranslatorSettings,
 } from "../settings";
-import { clearTranslationCache, translateText } from "../translator";
+import { clearTranslationCache, getCacheSize, translateText } from "../translator";
 import { isDeepLFreeKey } from "../translator/deepl";
 import { listGeminiModels } from "../translator/gemini";
 
@@ -206,6 +206,7 @@ export default function Settings() {
 
     const [channelInput, setChannelInput] = React.useState("");
     const [testing, setTesting] = React.useState(false);
+    const [cacheCount, setCacheCount] = React.useState(() => getCacheSize());
 
     // Add / Edit Provider modal-like inline editor state
     const [editorOpen, setEditorOpen] = React.useState(false);
@@ -340,7 +341,6 @@ export default function Settings() {
             showToast(t(uiLang, "providerAdded"));
         }
 
-        clearTranslationCache();
         closeEditor();
     };
 
@@ -352,7 +352,6 @@ export default function Settings() {
         if (editingId === id) {
             closeEditor();
         }
-        clearTranslationCache();
         showToast(t(uiLang, "providerRemoved"));
     };
 
@@ -409,8 +408,8 @@ export default function Settings() {
         if (testing) return;
         setTesting(true);
         try {
-            clearTranslationCache();
-            const res = await translateText("Hello! This is a translation test.");
+            const res = await translateText("Hello! This is a translation test.", "manual", true);
+            setCacheCount(getCacheSize());
             showToast(`[${res.providerName}] ${res.translatedText}`);
         } catch (err: any) {
             showToast(err?.message || t(uiLang, "testFailed"));
@@ -510,6 +509,15 @@ export default function Settings() {
                     value={settings.autoUseFreeOnly}
                     onValueChange={(v: boolean) => {
                         settings.autoUseFreeOnly = v;
+                    }}
+                />
+                <FormDivider />
+                <FormSwitchRow
+                    label={t(uiLang, "persistCache")}
+                    subLabel={t(uiLang, "persistCacheDesc")}
+                    value={settings.persistCache}
+                    onValueChange={(v: boolean) => {
+                        settings.persistCache = v;
                     }}
                 />
             </FormSection>
@@ -858,10 +866,13 @@ export default function Settings() {
                         style={styles.secondaryBtn}
                         onPress={() => {
                             clearTranslationCache();
+                            setCacheCount(0);
                             showToast(t(uiLang, "cacheCleared"));
                         }}
                     >
-                        <Text style={styles.btnText}>{t(uiLang, "clearCache")}</Text>
+                        <Text style={styles.btnText}>
+                            {t(uiLang, "clearCache")} ({cacheCount} {t(uiLang, "savedCount")})
+                        </Text>
                     </TouchableOpacity>
                 </View>
             </FormSection>
