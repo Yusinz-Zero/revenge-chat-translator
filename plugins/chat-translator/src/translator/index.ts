@@ -1,8 +1,11 @@
 import { t } from "../i18n";
 import { getSettings } from "../settings";
-import { translateWithGemini } from "./gemini";
+import { translateBatchWithGemini, translateWithGemini } from "./gemini";
 import { translateWithGoogle } from "./google";
-import { translateWithOpenAI } from "./openai";
+import { translateBatchWithMicrosoft, translateWithMicrosoft } from "./microsoft";
+import { translateBatchWithOpenAI, translateWithOpenAI } from "./openai";
+
+export type TranslationMode = "auto" | "manual";
 
 export interface TranslationResult {
     translatedText: string;
@@ -13,12 +16,13 @@ export interface TranslationResult {
 export interface TranslatedMessageRecord {
     original: string;
     translated: string;
+    formatted: string;
     providerName: string;
 }
 
-const MAX_CACHE_ENTRIES = 400;
-const MAX_MESSAGE_RECORDS = 500;
-const REQUEST_TIMEOUT_MS = 15000;
+const MAX_CACHE_ENTRIES = 500;
+const MAX_MESSAGE_RECORDS = 600;
+const REQUEST_TIMEOUT_MS = 18000;
 
 const translationCache = new Map<string, TranslationResult>();
 export const translatedMessages = new Map<string, TranslatedMessageRecord>();
@@ -40,8 +44,20 @@ export function rememberTranslatedMessage(
     translatedMessages.set(key, record);
 }
 
+export function forgetTranslatedMessage(channelId: string, messageId: string): void {
+    translatedMessages.delete(getMessageKey(channelId, messageId));
+}
+
 export function clearTranslationCache(): void {
     translationCache.clear();
+}
+
+function cacheSet(key: string, value: TranslationResult): void {
+    if (translationCache.size >= MAX_CACHE_ENTRIES && !translationCache.has(key)) {
+        const firstKey = translationCache.keys().next().value;
+        if (firstKey) translationCache.delete(firstKey);
+    }
+    translationCache.set(key, value);
 }
 
 export function formatTranslatedContent(
@@ -133,25 +149,57 @@ async function runWithTimeout<T>(
     }
 }
 
-export async function translateText(text: string): Promise<TranslationResult> {
+function getEffectiveOrder(mode: TranslationMode): string[] {
+    const settings = getSettings();
+    const order = settings.providerOrder || ["microsoft", "google"];
+    if (mode === "auto" && settings.autoUseFreeOnly) {
+        return order.filter((id) => id === "microsoft" || id === "google");
+    }
+    return order;
+}
+
+export async function translateText(
+    text: string,
+    mode: TranslationMode = "manual"
+): Promise<TranslationResult> {
     const settings = getSettings();
     const targetLang = settings.targetLang?.trim() || "th";
-    const cacheKey = `${targetLang}::${text}`;
+    const cacheKey = `${mode === "auto" && settings.autoUseFreeOnly ? "free" : "any"}::${targetLang}::${text}`;
 
     const cached = translationCache.get(cacheKey);
-    if (cached) {
-        return cached;
-    }
+    if (cached) return cached;
 
-    const order = settings.providerOrder || ["google"];
+    const order = getEffectiveOrder(mode);
     const customList = settings.customProviders || [];
     const errors: string[] = [];
     let attempted = 0;
 
     for (const providerId of order) {
+        if (providerId === "microsoft") {
+            if (!settings.microsoftEnabled) continue;
+            attempted++;
+            try {
+                const translatedText = await runWithTimeout(
+                    (signal) => translateWithMicrosoft(text, targetLang, signal),
+                    REQUEST_TIMEOUT_MS
+                );
+                const result: TranslationResult = {
+                    translatedText,
+                    providerId: "microsoft",
+                    providerName: "Microsoft Translator",
+                };
+                cacheSet(cacheKey, result);
+                return result;
+            } catch (err: any) {
+                const reason = err?.message || String(err);
+                console.warn("[ChatTranslator] Microsoft Translator failed:", reason);
+                errors.push(`Microsoft: ${reason}`);
+            }
+            continue;
+        }
+
         if (providerId === "google") {
             if (!settings.googleEnabled) continue;
-
             attempted++;
             try {
                 const translatedText = await runWithTimeout(
@@ -163,11 +211,7 @@ export async function translateText(text: string): Promise<TranslationResult> {
                     providerId: "google",
                     providerName: "Google Translate",
                 };
-                if (translationCache.size >= MAX_CACHE_ENTRIES) {
-                    const firstKey = translationCache.keys().next().value;
-                    if (firstKey) translationCache.delete(firstKey);
-                }
-                translationCache.set(cacheKey, result);
+                cacheSet(cacheKey, result);
                 return result;
             } catch (err: any) {
                 const reason = err?.message || String(err);
@@ -187,11 +231,7 @@ export async function translateText(text: string): Promise<TranslationResult> {
                     return translateWithGemini(
                         text,
                         targetLang,
-                        {
-                            enabled: true,
-                            apiKey: custom.apiKey,
-                            model: custom.model,
-                        },
+                        { enabled: true, apiKey: custom.apiKey, model: custom.model },
                         signal
                     );
                 }
@@ -213,12 +253,7 @@ export async function translateText(text: string): Promise<TranslationResult> {
                 providerId: custom.id,
                 providerName: custom.name || (custom.kind === "gemini" ? "Gemini" : "AI"),
             };
-
-            if (translationCache.size >= MAX_CACHE_ENTRIES) {
-                const firstKey = translationCache.keys().next().value;
-                if (firstKey) translationCache.delete(firstKey);
-            }
-            translationCache.set(cacheKey, result);
+            cacheSet(cacheKey, result);
             return result;
         } catch (err: any) {
             const reason = err?.message || String(err);
@@ -232,4 +267,147 @@ export async function translateText(text: string): Promise<TranslationResult> {
     }
 
     throw new Error(`${t(settings.uiLang, "allProvidersFailed")} (${errors.join(" | ")})`);
+}
+
+/**
+ * Translates a batch of texts in 1 request per provider whenever supported
+ * (Microsoft native batch, Gemini/OpenAI JSON array batch) to prevent rate limits.
+ */
+export async function translateTextsBatch(
+    texts: string[],
+    mode: TranslationMode = "auto"
+): Promise<Array<TranslationResult | null>> {
+    if (texts.length === 0) return [];
+    if (texts.length === 1) {
+        try {
+            return [await translateText(texts[0], mode)];
+        } catch {
+            return [null];
+        }
+    }
+
+    const settings = getSettings();
+    const targetLang = settings.targetLang?.trim() || "th";
+    const cachePrefix = `${mode === "auto" && settings.autoUseFreeOnly ? "free" : "any"}::${targetLang}::`;
+
+    const results: Array<TranslationResult | null> = new Array(texts.length).fill(null);
+    const missingIndices: number[] = [];
+    const missingTexts: string[] = [];
+
+    for (let i = 0; i < texts.length; i++) {
+        const cached = translationCache.get(cachePrefix + texts[i]);
+        if (cached) {
+            results[i] = cached;
+        } else {
+            missingIndices.push(i);
+            missingTexts.push(texts[i]);
+        }
+    }
+
+    if (missingTexts.length === 0) return results;
+
+    const order = getEffectiveOrder(mode);
+    const customList = settings.customProviders || [];
+
+    for (const providerId of order) {
+        if (providerId === "microsoft") {
+            if (!settings.microsoftEnabled) continue;
+            try {
+                const translated = await runWithTimeout(
+                    (signal) => translateBatchWithMicrosoft(missingTexts, targetLang, signal),
+                    REQUEST_TIMEOUT_MS
+                );
+                translated.forEach((tr, idx) => {
+                    const res: TranslationResult = {
+                        translatedText: tr,
+                        providerId: "microsoft",
+                        providerName: "Microsoft Translator",
+                    };
+                    const origIdx = missingIndices[idx];
+                    results[origIdx] = res;
+                    cacheSet(cachePrefix + missingTexts[idx], res);
+                });
+                return results;
+            } catch (err: any) {
+                console.warn("[ChatTranslator] Batch Microsoft failed:", err?.message || err);
+            }
+            continue;
+        }
+
+        if (providerId === "google") {
+            if (!settings.googleEnabled) continue;
+            try {
+                const translated = await Promise.all(
+                    missingTexts.map((txt) =>
+                        runWithTimeout(
+                            (signal) => translateWithGoogle(txt, targetLang, signal),
+                            REQUEST_TIMEOUT_MS
+                        )
+                    )
+                );
+                translated.forEach((tr, idx) => {
+                    const res: TranslationResult = {
+                        translatedText: tr,
+                        providerId: "google",
+                        providerName: "Google Translate",
+                    };
+                    const origIdx = missingIndices[idx];
+                    results[origIdx] = res;
+                    cacheSet(cachePrefix + missingTexts[idx], res);
+                });
+                return results;
+            } catch (err: any) {
+                console.warn("[ChatTranslator] Batch Google failed:", err?.message || err);
+            }
+            continue;
+        }
+
+        const custom = customList.find((p) => p.id === providerId);
+        if (!custom || !custom.enabled || !custom.apiKey?.trim()) continue;
+
+        try {
+            const translated = await runWithTimeout((signal) => {
+                if (custom.kind === "gemini") {
+                    return translateBatchWithGemini(
+                        missingTexts,
+                        targetLang,
+                        { enabled: true, apiKey: custom.apiKey, model: custom.model },
+                        signal
+                    );
+                }
+                return translateBatchWithOpenAI(
+                    missingTexts,
+                    targetLang,
+                    {
+                        enabled: true,
+                        baseUrl: custom.baseUrl || "https://api.openai.com/v1",
+                        apiKey: custom.apiKey,
+                        model: custom.model,
+                    },
+                    signal
+                );
+            }, REQUEST_TIMEOUT_MS + 7000);
+
+            const providerName = custom.name || (custom.kind === "gemini" ? "Gemini" : "AI");
+            translated.forEach((tr, idx) => {
+                if (!tr) return;
+                const res: TranslationResult = {
+                    translatedText: tr,
+                    providerId: custom.id,
+                    providerName,
+                };
+                const origIdx = missingIndices[idx];
+                results[origIdx] = res;
+                cacheSet(cachePrefix + missingTexts[idx], res);
+            });
+            return results;
+        } catch (err: any) {
+            console.warn(
+                `[ChatTranslator] Batch provider "${custom.name}" failed, trying fallback:`,
+                err?.message || err
+            );
+        }
+    }
+
+    return results;
 }

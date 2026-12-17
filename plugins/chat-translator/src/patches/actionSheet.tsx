@@ -100,7 +100,7 @@ export function patchMessageActionSheet(): () => void {
 
                     try {
                         showToast(t(uiLang, "toastTranslating"), iconId);
-                        const changed = await translateMessageInPlace(message);
+                        const changed = await translateMessageInPlace(message, "manual");
                         if (!changed) {
                             showToast(t(uiLang, "toastNoChange"), iconId);
                         }

@@ -16,6 +16,8 @@ const DICT = {
         skipOwnDesc: "Do not auto-translate messages sent by yourself",
         skipSameLang: "Skip Messages Already in Target Language (Auto)",
         skipSameLangDesc: "Saves API quota when messages are already in your target language",
+        autoFreeOnly: "Auto-Translate: Free Translators Only",
+        autoFreeOnlyDesc: "Use Microsoft / Google for Auto-Translate and save AI providers for Long-Press",
 
         targetLangSection: "Target Language",
         targetLangLabel: "Language Code (e.g. th, en, ja, ko, zh-CN)",
@@ -38,7 +40,8 @@ const DICT = {
         providersHint: "Providers are tried from top to bottom. If the top one fails, it automatically falls back to the next enabled provider.",
         statusReady: "Enabled and ready",
         statusDisabled: "Disabled",
-        providerDescGoogle: "Free default translator, no API key required",
+        providerDescMicrosoft: "Free Microsoft Edge translator, fast & natural, no API key required",
+        providerDescGoogle: "Free Google translator, fast fallback, no API key required",
 
         addProviderBtn: "+ Add Provider",
         addProviderTitle: "Add New Provider",
@@ -99,6 +102,8 @@ const DICT = {
         skipOwnDesc: "ไม่แปลอัตโนมัติเมื่อเป็นข้อความที่เราส่งเอง",
         skipSameLang: "ข้ามข้อความที่เป็นภาษาเป้าหมายอยู่แล้ว (Auto)",
         skipSameLangDesc: "ช่วยประหยัดโควต้า API เมื่อข้อความเป็นภาษาเป้าหมายอยู่แล้ว",
+        autoFreeOnly: "โหมด Auto ใช้เฉพาะตัวแปลฟรี (Microsoft / Google)",
+        autoFreeOnlyDesc: "แยกให้โหมดแปลทั้งห้องใช้ตัวฟรีที่ไม่ติดลิมิต และเก็บ AI ไว้ใช้ตอนกดค้างแปลเอง",
 
         targetLangSection: "ภาษาเป้าหมาย (Target Language)",
         targetLangLabel: "รหัสภาษา (เช่น th, en, ja, ko, zh-CN)",
@@ -121,7 +126,8 @@ const DICT = {
         providersHint: "ระบบจะลองแปลจากบนลงล่าง หากตัวบนแปลไม่ได้จะสลับไปตัวถัดไปที่เปิดอยู่อัตโนมัติ",
         statusReady: "เปิดใช้งานและพร้อมทำงาน",
         statusDisabled: "ปิดใช้งานอยู่",
-        providerDescGoogle: "ตัวแปลพื้นฐาน ฟรี ไม่ต้องใส่ API Key",
+        providerDescMicrosoft: "Microsoft Edge แปลเร็วและเป็นธรรมชาติ ฟรี ไม่ต้องใส่ API Key",
+        providerDescGoogle: "Google Translate ฟรี ไม่ต้องใส่ API Key เหมาะเป็นตัวสำรอง",
 
         addProviderBtn: "+ เพิ่มตัวแปล (Add Provider)",
         addProviderTitle: "เพิ่มตัวแปลภาษาใหม่",

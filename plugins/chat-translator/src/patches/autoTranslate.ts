@@ -1,16 +1,24 @@
 import { findByStoreName } from "@vendetta/metro";
 import { FluxDispatcher } from "@vendetta/metro/common";
 import { getSettings } from "../settings";
-import { isLikelyTargetLanguage, isTranslatableText } from "../translator";
-import { isMessageTranslated, translateMessageInPlace } from "./messageUpdater";
+import {
+    forgetTranslatedMessage,
+    isLikelyTargetLanguage,
+    isTranslatableText,
+} from "../translator";
+import {
+    getTranslatedRecord,
+    isMessageTranslated,
+    translateMessageInPlace,
+    translateMessagesBatchInPlace,
+} from "./messageUpdater";
 
 const UserStore = findByStoreName("UserStore");
 const MessageStore = findByStoreName("MessageStore");
 
 const MAX_INITIAL_TRANSLATE = 30;
-const BATCH_CONCURRENCY = 4;
 
-function shouldAutoTranslateMessage(message: any): boolean {
+function shouldAutoTranslateMessage(message: any, ignoreAlreadyTranslated = false): boolean {
     const settings = getSettings();
     if (!settings.enabled || !settings.autoTranslateEnabled) return false;
     if (!message?.id || !message?.channel_id || !message?.content) return false;
@@ -25,7 +33,7 @@ function shouldAutoTranslateMessage(message: any): boolean {
         }
     }
 
-    if (isMessageTranslated(message)) return false;
+    if (!ignoreAlreadyTranslated && isMessageTranslated(message)) return false;
 
     const content = String(message.content);
     if (!isTranslatableText(content)) return false;
@@ -35,35 +43,6 @@ function shouldAutoTranslateMessage(message: any): boolean {
     }
 
     return true;
-}
-
-async function translateBatch(messages: any[], maxCount?: number): Promise<void> {
-    let candidates = messages.filter((m) => shouldAutoTranslateMessage(m));
-    if (maxCount && candidates.length > maxCount) {
-        candidates = candidates.slice(0, maxCount);
-    }
-
-    if (candidates.length === 0) return;
-
-    let cursor = 0;
-    const workers = Array.from(
-        { length: Math.min(BATCH_CONCURRENCY, candidates.length) },
-        async () => {
-            while (cursor < candidates.length) {
-                const msg = candidates[cursor++];
-                try {
-                    await translateMessageInPlace(msg);
-                } catch (err: any) {
-                    console.warn(
-                        "[ChatTranslator] Batch auto-translate failed:",
-                        err?.message || err
-                    );
-                }
-            }
-        }
-    );
-
-    await Promise.all(workers);
 }
 
 function getStoreMessages(channelId: string): any[] {
@@ -84,9 +63,16 @@ export function translateChannelHistory(channelId: string, maxCount = MAX_INITIA
     if (!settings.autoTranslateChannels.includes(channelId)) return;
 
     const list = getStoreMessages(channelId);
-    if (list.length > 0) {
-        // Store array is oldest -> newest, reverse so newest visible messages translate first
-        translateBatch([...list].reverse(), maxCount);
+    if (list.length === 0) return;
+
+    // Store array is oldest -> newest; reverse so newest visible messages translate first
+    const candidates = [...list]
+        .reverse()
+        .filter((m) => shouldAutoTranslateMessage(m))
+        .slice(0, maxCount);
+
+    if (candidates.length > 0) {
+        translateMessagesBatchInPlace(candidates, "auto");
     }
 }
 
@@ -96,18 +82,79 @@ export function patchAutoTranslate(): () => void {
         const message = event?.message;
         if (!shouldAutoTranslateMessage(message)) return;
 
-        translateMessageInPlace(message).catch((err) => {
+        translateMessageInPlace(message, "auto").catch((err) => {
             console.warn("[ChatTranslator] Auto-translate failed:", err?.message || err);
         });
+    };
+
+    const onMessageUpdate = (event: any) => {
+        // Ignore our own local MESSAGE_UPDATE dispatches
+        if (event?.otherPluginBypass) return;
+
+        const message = event?.message;
+        if (!message?.id || !message?.channel_id || typeof message?.content !== "string") return;
+
+        const settings = getSettings();
+        if (!settings.enabled) return;
+
+        const channelId = String(message.channel_id);
+        const messageId = String(message.id);
+        const newContent = message.content;
+
+        const existingRecord = getTranslatedRecord(channelId, messageId);
+        // Double loop guard: ignore if content matches our own formatted output or unchanged original
+        if (
+            existingRecord &&
+            (newContent === existingRecord.formatted || newContent === existingRecord.original)
+        ) {
+            return;
+        }
+
+        const isInAutoChannel =
+            settings.autoTranslateEnabled && settings.autoTranslateChannels.includes(channelId);
+
+        if (!isInAutoChannel && !existingRecord) return;
+
+        // Clear stale record so the edited message can be freshly translated
+        if (existingRecord) {
+            forgetTranslatedMessage(channelId, messageId);
+        }
+
+        if (!isTranslatableText(newContent)) return;
+
+        if (isInAutoChannel) {
+            if (settings.skipOwnMessages) {
+                const currentUserId = UserStore?.getCurrentUser?.()?.id;
+                const authorId =
+                    message.author?.id ??
+                    MessageStore?.getMessage?.(channelId, messageId)?.author?.id;
+                if (currentUserId && authorId && String(authorId) === String(currentUserId)) {
+                    return;
+                }
+            }
+            if (
+                settings.skipSameLanguage &&
+                isLikelyTargetLanguage(newContent, settings.targetLang || "th")
+            ) {
+                return;
+            }
+        }
+
+        // Wait a tick for Discord's MessageStore to finish applying the edit before re-translating
+        setTimeout(() => {
+            translateMessageInPlace(
+                { id: messageId, channel_id: channelId, content: newContent },
+                isInAutoChannel ? "auto" : "manual"
+            ).catch((err) => {
+                console.warn("[ChatTranslator] Edited message re-translate failed:", err?.message || err);
+            });
+        }, 120);
     };
 
     const onLoadMessagesSuccess = (event: any) => {
         const rawMessages = Array.isArray(event?.messages) ? event.messages : [];
         const channelId = String(
-            event?.channelId ||
-                event?.channel_id ||
-                rawMessages[0]?.channel_id ||
-                ""
+            event?.channelId || event?.channel_id || rawMessages[0]?.channel_id || ""
         );
         if (!channelId) return;
 
@@ -119,10 +166,12 @@ export function patchAutoTranslate(): () => void {
             m?.channel_id ? m : { ...m, channel_id: channelId }
         );
 
-        // Wait briefly for MessageStore to commit the newly fetched page, then translate all of them
         setTimeout(() => {
             if (normalized.length > 0) {
-                translateBatch(normalized);
+                const candidates = normalized.filter((m: any) => shouldAutoTranslateMessage(m));
+                if (candidates.length > 0) {
+                    translateMessagesBatchInPlace(candidates, "auto");
+                }
             } else {
                 translateChannelHistory(channelId, 60);
             }
@@ -136,12 +185,14 @@ export function patchAutoTranslate(): () => void {
     };
 
     FluxDispatcher.subscribe("MESSAGE_CREATE", onMessageCreate);
+    FluxDispatcher.subscribe("MESSAGE_UPDATE", onMessageUpdate);
     FluxDispatcher.subscribe("LOAD_MESSAGES_SUCCESS", onLoadMessagesSuccess);
     FluxDispatcher.subscribe("LOAD_MESSAGES_AROUND_SUCCESS", onLoadMessagesSuccess);
     FluxDispatcher.subscribe("CHANNEL_SELECT", onChannelSelect);
 
     return () => {
         FluxDispatcher.unsubscribe("MESSAGE_CREATE", onMessageCreate);
+        FluxDispatcher.unsubscribe("MESSAGE_UPDATE", onMessageUpdate);
         FluxDispatcher.unsubscribe("LOAD_MESSAGES_SUCCESS", onLoadMessagesSuccess);
         FluxDispatcher.unsubscribe("LOAD_MESSAGES_AROUND_SUCCESS", onLoadMessagesSuccess);
         FluxDispatcher.unsubscribe("CHANNEL_SELECT", onChannelSelect);

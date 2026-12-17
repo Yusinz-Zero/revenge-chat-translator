@@ -35,7 +35,9 @@ export interface TranslatorSettings {
     showProviderLabel: boolean;
     skipOwnMessages: boolean;
     skipSameLanguage: boolean;
+    autoUseFreeOnly: boolean;
     autoTranslateChannels: string[];
+    microsoftEnabled: boolean;
     googleEnabled: boolean;
     customProviders: CustomProvider[];
     providerOrder: string[];
@@ -58,10 +60,12 @@ export const DEFAULT_SETTINGS: TranslatorSettings = {
     showProviderLabel: false,
     skipOwnMessages: true,
     skipSameLanguage: true,
+    autoUseFreeOnly: false,
     autoTranslateChannels: [],
+    microsoftEnabled: true,
     googleEnabled: true,
     customProviders: [],
-    providerOrder: ["google"],
+    providerOrder: ["microsoft", "google"],
 };
 
 export function createProviderId(): string {
@@ -90,6 +94,12 @@ export function initSettings(): void {
     }
     if (typeof storage.skipSameLanguage !== "boolean") {
         storage.skipSameLanguage = DEFAULT_SETTINGS.skipSameLanguage;
+    }
+    if (typeof storage.autoUseFreeOnly !== "boolean") {
+        storage.autoUseFreeOnly = DEFAULT_SETTINGS.autoUseFreeOnly;
+    }
+    if (typeof storage.microsoftEnabled !== "boolean") {
+        storage.microsoftEnabled = DEFAULT_SETTINGS.microsoftEnabled;
     }
     if (!Array.isArray(storage.autoTranslateChannels)) {
         storage.autoTranslateChannels = [];
@@ -138,8 +148,12 @@ export function initSettings(): void {
         storage.googleEnabled = true;
     }
 
-    // Sync providerOrder with ["google", ...customProviders.map(p => p.id)]
-    const validIds = ["google", ...storage.customProviders.map((p: CustomProvider) => p.id)];
+    // Sync providerOrder with ["microsoft", "google", ...customProviders.map(p => p.id)]
+    const validIds = [
+        "microsoft",
+        "google",
+        ...storage.customProviders.map((p: CustomProvider) => p.id),
+    ];
     if (!Array.isArray(storage.providerOrder)) {
         storage.providerOrder = [...validIds];
     } else {

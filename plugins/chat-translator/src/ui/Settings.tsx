@@ -332,7 +332,7 @@ export default function Settings() {
             // Put newly added provider at the top of priority order above Google
             const order = Array.isArray(settings.providerOrder)
                 ? settings.providerOrder.filter((id) => id !== newId)
-                : ["google"];
+                : ["microsoft", "google"];
             settings.providerOrder = [newId, ...order];
             showToast(t(uiLang, "providerAdded"));
         }
@@ -343,7 +343,7 @@ export default function Settings() {
 
     const removeCustomProvider = (id: string) => {
         settings.customProviders = (settings.customProviders || []).filter((p) => p.id !== id);
-        settings.providerOrder = (settings.providerOrder || ["google"]).filter(
+        settings.providerOrder = (settings.providerOrder || ["microsoft", "google"]).filter(
             (pid) => pid !== id
         );
         if (editingId === id) {
@@ -354,6 +354,10 @@ export default function Settings() {
     };
 
     const toggleProvider = (id: string, value: boolean) => {
+        if (id === "microsoft") {
+            settings.microsoftEnabled = value;
+            return;
+        }
         if (id === "google") {
             settings.googleEnabled = value;
             return;
@@ -366,9 +370,10 @@ export default function Settings() {
     const customById = new Map<string, CustomProvider>(
         (settings.customProviders || []).map((p) => [p.id, p])
     );
-    const orderedIds = (settings.providerOrder || ["google"]).filter(
-        (id) => id === "google" || customById.has(id)
+    const orderedIds = (settings.providerOrder || ["microsoft", "google"]).filter(
+        (id) => id === "microsoft" || id === "google" || customById.has(id)
     );
+    if (!orderedIds.includes("microsoft")) orderedIds.push("microsoft");
     if (!orderedIds.includes("google")) orderedIds.push("google");
 
     const moveProvider = (index: number, direction: -1 | 1) => {
@@ -500,6 +505,15 @@ export default function Settings() {
                         settings.skipSameLanguage = v;
                     }}
                 />
+                <FormDivider />
+                <FormSwitchRow
+                    label={t(uiLang, "autoFreeOnly")}
+                    subLabel={t(uiLang, "autoFreeOnlyDesc")}
+                    value={settings.autoUseFreeOnly}
+                    onValueChange={(v: boolean) => {
+                        settings.autoUseFreeOnly = v;
+                    }}
+                />
             </FormSection>
 
             {/* Target Language */}
@@ -584,21 +598,31 @@ export default function Settings() {
                 <Text style={styles.sectionHint}>{t(uiLang, "providersHint")}</Text>
 
                 {orderedIds.map((id, idx) => {
+                    const isMicrosoft = id === "microsoft";
                     const isGoogle = id === "google";
-                    const custom = isGoogle ? null : customById.get(id) || null;
-                    if (!isGoogle && !custom) return null;
+                    const isBuiltIn = isMicrosoft || isGoogle;
+                    const custom = isBuiltIn ? null : customById.get(id) || null;
+                    if (!isBuiltIn && !custom) return null;
 
                     const isFirst = idx === 0;
                     const isLast = idx === orderedIds.length - 1;
                     const showOrderControls = orderedIds.length > 1;
-                    const isEnabled = isGoogle
-                        ? Boolean(settings.googleEnabled)
-                        : Boolean(custom?.enabled);
+                    const isEnabled = isMicrosoft
+                        ? Boolean(settings.microsoftEnabled)
+                        : isGoogle
+                          ? Boolean(settings.googleEnabled)
+                          : Boolean(custom?.enabled);
 
-                    const title = isGoogle ? "Google Translate" : custom!.name;
-                    const subtitle = isGoogle
-                        ? t(uiLang, "providerDescGoogle")
-                        : `${custom!.kind === "gemini" ? "Gemini" : "Other"} · ${custom!.model}`;
+                    const title = isMicrosoft
+                        ? "Microsoft Translator"
+                        : isGoogle
+                          ? "Google Translate"
+                          : custom!.name;
+                    const subtitle = isMicrosoft
+                        ? t(uiLang, "providerDescMicrosoft")
+                        : isGoogle
+                          ? t(uiLang, "providerDescGoogle")
+                          : `${custom!.kind === "gemini" ? "Gemini" : "Other"} · ${custom!.model}`;
 
                     return (
                         <View key={id} style={styles.card}>
@@ -644,7 +668,7 @@ export default function Settings() {
                                 </View>
                             </View>
 
-                            {!isGoogle && custom && (
+                            {!isBuiltIn && custom && (
                                 <View style={styles.cardActions}>
                                     <TouchableOpacity
                                         style={styles.smallEditBtn}
