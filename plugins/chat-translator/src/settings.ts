@@ -1,7 +1,7 @@
 import { storage } from "@vendetta/plugin";
 import type { UILang } from "./i18n";
 
-export type CustomProviderKind = "gemini" | "openai";
+export type CustomProviderKind = "gemini" | "openai" | "deepl";
 
 export interface GeminiProviderConfig {
     enabled: boolean;

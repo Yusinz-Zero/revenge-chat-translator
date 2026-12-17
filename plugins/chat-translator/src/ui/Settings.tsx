@@ -14,6 +14,7 @@ import {
     type TranslatorSettings,
 } from "../settings";
 import { clearTranslationCache, translateText } from "../translator";
+import { isDeepLFreeKey } from "../translator/deepl";
 import { listGeminiModels } from "../translator/gemini";
 
 const { ScrollView, View, Text, TextInput, TouchableOpacity, Switch, StyleSheet } = ReactNative;
@@ -249,7 +250,9 @@ export default function Settings() {
         setDraftKind(kind);
         setGeminiModels([]);
         if (!editingId) {
-            if (kind === "gemini") {
+            if (kind === "deepl") {
+                setDraftModel("");
+            } else if (kind === "gemini") {
                 setDraftModel("gemini-2.5-flash");
             } else {
                 setDraftBaseUrl("https://api.openai.com/v1");
@@ -293,7 +296,7 @@ export default function Settings() {
             showToast(t(uiLang, "errUrlInvalid"));
             return;
         }
-        if (!model) {
+        if (draftKind !== "deepl" && !model) {
             showToast(t(uiLang, "errModelRequired"));
             return;
         }
@@ -607,7 +610,9 @@ export default function Settings() {
                     const title = isGoogle ? "Google Translate" : custom!.name;
                     const subtitle = isGoogle
                         ? t(uiLang, "providerDescGoogle")
-                        : `${custom!.kind === "gemini" ? "Gemini" : "Other"} · ${custom!.model}`;
+                        : custom!.kind === "deepl"
+                          ? `DeepL · ${isDeepLFreeKey(custom!.apiKey) ? "Free" : "Pro"}`
+                          : `${custom!.kind === "gemini" ? "Gemini" : "Other"} · ${custom!.model}`;
 
                     return (
                         <View key={id} style={styles.card}>
@@ -691,16 +696,22 @@ export default function Settings() {
                         <Text style={styles.label}>{t(uiLang, "providerTypeLabel")}</Text>
                         <View style={styles.chipWrap}>
                             <TouchableOpacity
-                                style={[styles.chip, draftKind === "openai" && styles.chipActive]}
-                                onPress={() => switchDraftKind("openai")}
+                                style={[styles.chip, draftKind === "deepl" && styles.chipActive]}
+                                onPress={() => switchDraftKind("deepl")}
                             >
-                                <Text style={styles.chipText}>{t(uiLang, "typeOther")}</Text>
+                                <Text style={styles.chipText}>{t(uiLang, "typeDeepL")}</Text>
                             </TouchableOpacity>
                             <TouchableOpacity
                                 style={[styles.chip, draftKind === "gemini" && styles.chipActive]}
                                 onPress={() => switchDraftKind("gemini")}
                             >
                                 <Text style={styles.chipText}>{t(uiLang, "typeGemini")}</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={[styles.chip, draftKind === "openai" && styles.chipActive]}
+                                onPress={() => switchDraftKind("openai")}
+                            >
+                                <Text style={styles.chipText}>{t(uiLang, "typeOther")}</Text>
                             </TouchableOpacity>
                         </View>
 
@@ -710,9 +721,11 @@ export default function Settings() {
                             value={draftName}
                             onChangeText={setDraftName}
                             placeholder={
-                                draftKind === "gemini"
-                                    ? t(uiLang, "providerNamePlaceholderGemini")
-                                    : t(uiLang, "providerNamePlaceholderOther")
+                                draftKind === "deepl"
+                                    ? t(uiLang, "providerNamePlaceholderDeepL")
+                                    : draftKind === "gemini"
+                                      ? t(uiLang, "providerNamePlaceholderGemini")
+                                      : t(uiLang, "providerNamePlaceholderOther")
                             }
                             placeholderTextColor="#72767D"
                         />
@@ -737,25 +750,40 @@ export default function Settings() {
                             style={styles.input}
                             value={draftApiKey}
                             onChangeText={setDraftApiKey}
-                            placeholder={draftKind === "gemini" ? "AIza..." : "sk-..."}
+                            placeholder={
+                                draftKind === "deepl"
+                                    ? "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx"
+                                    : draftKind === "gemini"
+                                      ? "AIza..."
+                                      : "sk-..."
+                            }
                             placeholderTextColor="#72767D"
                             secureTextEntry
                             autoCapitalize="none"
                             autoCorrect={false}
                         />
+                        {draftKind === "deepl" && (
+                            <Text style={[styles.sectionHint, { marginTop: -4, marginBottom: 10 }]}>
+                                {t(uiLang, "deeplKeyHint")}
+                            </Text>
+                        )}
 
-                        <Text style={styles.label}>{t(uiLang, "modelLabel")}</Text>
-                        <TextInput
-                            style={styles.input}
-                            value={draftModel}
-                            onChangeText={setDraftModel}
-                            placeholder={
-                                draftKind === "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini"
-                            }
-                            placeholderTextColor="#72767D"
-                            autoCapitalize="none"
-                            autoCorrect={false}
-                        />
+                        {draftKind !== "deepl" && (
+                            <>
+                                <Text style={styles.label}>{t(uiLang, "modelLabel")}</Text>
+                                <TextInput
+                                    style={styles.input}
+                                    value={draftModel}
+                                    onChangeText={setDraftModel}
+                                    placeholder={
+                                        draftKind === "gemini" ? "gemini-2.5-flash" : "gpt-4o-mini"
+                                    }
+                                    placeholderTextColor="#72767D"
+                                    autoCapitalize="none"
+                                    autoCorrect={false}
+                                />
+                            </>
+                        )}
 
                         {draftKind === "gemini" && (
                             <>

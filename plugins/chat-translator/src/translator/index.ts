@@ -1,5 +1,6 @@
 import { t } from "../i18n";
 import { getSettings } from "../settings";
+import { translateBatchWithDeepL, translateWithDeepL } from "./deepl";
 import { translateBatchWithGemini, translateWithGemini } from "./gemini";
 import { translateWithGoogle } from "./google";
 import { translateBatchWithOpenAI, translateWithOpenAI } from "./openai";
@@ -203,6 +204,9 @@ export async function translateText(
         attempted++;
         try {
             const translatedText = await runWithTimeout((signal) => {
+                if (custom.kind === "deepl") {
+                    return translateWithDeepL(text, targetLang, custom.apiKey, signal);
+                }
                 if (custom.kind === "gemini") {
                     return translateWithGemini(
                         text,
@@ -227,7 +231,13 @@ export async function translateText(
             const result: TranslationResult = {
                 translatedText,
                 providerId: custom.id,
-                providerName: custom.name || (custom.kind === "gemini" ? "Gemini" : "AI"),
+                providerName:
+                    custom.name ||
+                    (custom.kind === "deepl"
+                        ? "DeepL"
+                        : custom.kind === "gemini"
+                          ? "Gemini"
+                          : "AI"),
             };
             cacheSet(cacheKey, result);
             return result;
@@ -319,6 +329,9 @@ export async function translateTextsBatch(
 
         try {
             const translated = await runWithTimeout((signal) => {
+                if (custom.kind === "deepl") {
+                    return translateBatchWithDeepL(missingTexts, targetLang, custom.apiKey, signal);
+                }
                 if (custom.kind === "gemini") {
                     return translateBatchWithGemini(
                         missingTexts,
@@ -340,7 +353,13 @@ export async function translateTextsBatch(
                 );
             }, REQUEST_TIMEOUT_MS + 7000);
 
-            const providerName = custom.name || (custom.kind === "gemini" ? "Gemini" : "AI");
+            const providerName =
+                custom.name ||
+                (custom.kind === "deepl"
+                    ? "DeepL"
+                    : custom.kind === "gemini"
+                      ? "Gemini"
+                      : "AI");
             translated.forEach((tr, idx) => {
                 if (!tr) return;
                 const res: TranslationResult = {
