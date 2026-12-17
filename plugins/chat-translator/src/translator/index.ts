@@ -2,7 +2,6 @@ import { t } from "../i18n";
 import { getSettings } from "../settings";
 import { translateBatchWithGemini, translateWithGemini } from "./gemini";
 import { translateWithGoogle } from "./google";
-import { translateBatchWithMicrosoft, translateWithMicrosoft } from "./microsoft";
 import { translateBatchWithOpenAI, translateWithOpenAI } from "./openai";
 
 export type TranslationMode = "auto" | "manual";
@@ -151,9 +150,9 @@ async function runWithTimeout<T>(
 
 function getEffectiveOrder(mode: TranslationMode): string[] {
     const settings = getSettings();
-    const order = settings.providerOrder || ["microsoft", "google"];
+    const order = settings.providerOrder || ["google"];
     if (mode === "auto" && settings.autoUseFreeOnly) {
-        return order.filter((id) => id === "microsoft" || id === "google");
+        return order.filter((id) => id === "google");
     }
     return order;
 }
@@ -175,29 +174,6 @@ export async function translateText(
     let attempted = 0;
 
     for (const providerId of order) {
-        if (providerId === "microsoft") {
-            if (!settings.microsoftEnabled) continue;
-            attempted++;
-            try {
-                const translatedText = await runWithTimeout(
-                    (signal) => translateWithMicrosoft(text, targetLang, signal),
-                    REQUEST_TIMEOUT_MS
-                );
-                const result: TranslationResult = {
-                    translatedText,
-                    providerId: "microsoft",
-                    providerName: "Microsoft Translator",
-                };
-                cacheSet(cacheKey, result);
-                return result;
-            } catch (err: any) {
-                const reason = err?.message || String(err);
-                console.warn("[ChatTranslator] Microsoft Translator failed:", reason);
-                errors.push(`Microsoft: ${reason}`);
-            }
-            continue;
-        }
-
         if (providerId === "google") {
             if (!settings.googleEnabled) continue;
             attempted++;
@@ -310,30 +286,6 @@ export async function translateTextsBatch(
     const customList = settings.customProviders || [];
 
     for (const providerId of order) {
-        if (providerId === "microsoft") {
-            if (!settings.microsoftEnabled) continue;
-            try {
-                const translated = await runWithTimeout(
-                    (signal) => translateBatchWithMicrosoft(missingTexts, targetLang, signal),
-                    REQUEST_TIMEOUT_MS
-                );
-                translated.forEach((tr, idx) => {
-                    const res: TranslationResult = {
-                        translatedText: tr,
-                        providerId: "microsoft",
-                        providerName: "Microsoft Translator",
-                    };
-                    const origIdx = missingIndices[idx];
-                    results[origIdx] = res;
-                    cacheSet(cachePrefix + missingTexts[idx], res);
-                });
-                return results;
-            } catch (err: any) {
-                console.warn("[ChatTranslator] Batch Microsoft failed:", err?.message || err);
-            }
-            continue;
-        }
-
         if (providerId === "google") {
             if (!settings.googleEnabled) continue;
             try {

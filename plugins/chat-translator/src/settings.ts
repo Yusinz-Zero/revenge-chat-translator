@@ -37,7 +37,6 @@ export interface TranslatorSettings {
     skipSameLanguage: boolean;
     autoUseFreeOnly: boolean;
     autoTranslateChannels: string[];
-    microsoftEnabled: boolean;
     googleEnabled: boolean;
     customProviders: CustomProvider[];
     providerOrder: string[];
@@ -62,10 +61,9 @@ export const DEFAULT_SETTINGS: TranslatorSettings = {
     skipSameLanguage: true,
     autoUseFreeOnly: false,
     autoTranslateChannels: [],
-    microsoftEnabled: true,
     googleEnabled: true,
     customProviders: [],
-    providerOrder: ["microsoft", "google"],
+    providerOrder: ["google"],
 };
 
 export function createProviderId(): string {
@@ -97,9 +95,6 @@ export function initSettings(): void {
     }
     if (typeof storage.autoUseFreeOnly !== "boolean") {
         storage.autoUseFreeOnly = DEFAULT_SETTINGS.autoUseFreeOnly;
-    }
-    if (typeof storage.microsoftEnabled !== "boolean") {
-        storage.microsoftEnabled = DEFAULT_SETTINGS.microsoftEnabled;
     }
     if (!Array.isArray(storage.autoTranslateChannels)) {
         storage.autoTranslateChannels = [];
@@ -148,9 +143,8 @@ export function initSettings(): void {
         storage.googleEnabled = true;
     }
 
-    // Sync providerOrder with ["microsoft", "google", ...customProviders.map(p => p.id)]
+    // Sync providerOrder with ["google", ...customProviders.map(p => p.id)]
     const validIds = [
-        "microsoft",
         "google",
         ...storage.customProviders.map((p: CustomProvider) => p.id),
     ];
